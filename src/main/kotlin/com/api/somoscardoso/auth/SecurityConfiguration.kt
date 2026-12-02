@@ -23,7 +23,7 @@ class SecurityConfiguration {
       google: GoogleIdentityService,
       @Value("\${GOOGLE_CLIENT_ID:}") clientId: String,
       @Value("\${GOOGLE_CLIENT_SECRET:}") clientSecret: String,
-      @Value("\${APP_FRONTEND_URL:http://localhost:3000}") frontendUrl: String,
+      @Value("\${app.frontend-url}") frontendUrl: String,
       @Value("\${APP_GOOGLE_REDIRECT_URI:http://localhost:3000/login/oauth2/code/google}")
       redirectUri: String,
   ): SecurityFilterChain {

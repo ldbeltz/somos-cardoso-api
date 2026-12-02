@@ -1,7 +1,6 @@
 package com.api.somoscardoso.secretsanta
 
 import java.security.SecureRandom
-import java.util.Collections
 import java.util.LinkedList
 import java.util.UUID
 import org.springframework.stereotype.Component
@@ -15,7 +14,7 @@ class CircularDraw {
     require(playerIds.size >= 2) { "At least two players are required" }
     require(playerIds.distinct().size == playerIds.size) { "Players must be distinct" }
     val shuffled = playerIds.toMutableList()
-    Collections.shuffle(shuffled, random)
+    shuffled.shuffle(random)
     val ring = LinkedList(shuffled)
     return ring.mapIndexed { index, player -> player to ring[(index + 1) % ring.size] }.toMap()
   }

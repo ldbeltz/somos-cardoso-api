@@ -18,4 +18,5 @@ class Player(
     @OneToOne(optional = true, cascade = [CascadeType.PERSIST, CascadeType.MERGE])
     @JoinColumn(name = "user_id", unique = true)
     var user: User? = null,
+    @Column(name = "bingo_room_id") var bingoRoomId: Long? = null,
 )

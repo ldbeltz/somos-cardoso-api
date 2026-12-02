@@ -22,19 +22,18 @@ interface WhatsAppSender {
 /** Sends draw-result and enrollment templates with independent readiness settings. */
 @Component
 class MetaWhatsAppSender(
-    @Value("\${app.whatsapp.enabled:false}") override val enabled: Boolean,
-    @Value("\${app.whatsapp.registration.enabled:false}") registrationConfiguredEnabled: Boolean,
-    @Value("\${app.whatsapp.access-token:}") private val accessToken: String,
-    @Value("\${app.whatsapp.phone-number-id:}") private val phoneNumberId: String,
-    @Value("\${app.whatsapp.api-version:v23.0}") private val apiVersion: String,
-    @Value("\${app.whatsapp.template-name:}") private val resultTemplateName: String,
-    @Value("\${app.whatsapp.template-language:en_US}") private val resultTemplateLanguage: String,
-    @Value("\${app.whatsapp.registration.template-name:}")
+    @Value("\${app.whatsapp.enabled}") override val enabled: Boolean,
+    @Value("\${app.whatsapp.registration.enabled}") registrationConfiguredEnabled: Boolean,
+    @Value("\${app.whatsapp.access-token}") private val accessToken: String,
+    @Value("\${app.whatsapp.phone-number-id}") private val phoneNumberId: String,
+    @Value("\${app.whatsapp.api-version}") private val apiVersion: String,
+    @Value("\${app.whatsapp.template-name}") private val resultTemplateName: String,
+    @Value("\${app.whatsapp.template-language}") private val resultTemplateLanguage: String,
+    @Value("\${app.whatsapp.registration.template-name}")
     private val registrationTemplateName: String,
-    @Value("\${app.whatsapp.registration.template-language:pt_PT}")
+    @Value("\${app.whatsapp.registration.template-language}")
     private val registrationTemplateLanguage: String,
-    @Value("\${app.whatsapp.registration.time-zone:America/Maceio}")
-    private val registrationTimeZone: String,
+    @Value("\${app.whatsapp.registration.time-zone}") private val registrationTimeZone: String,
 ) : WhatsAppSender {
   private val logger = LoggerFactory.getLogger(javaClass)
   private val credentialsReady = accessToken.isNotBlank() && phoneNumberId.isNotBlank()
