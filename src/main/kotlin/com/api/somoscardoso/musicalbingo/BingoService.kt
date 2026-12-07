@@ -452,6 +452,7 @@ class BingoService(
         if (isDj) bingo.playbackError else null,
         bingo.locked,
         bingo.regionFilters.toSet(),
+        clock.instant(),
     )
   }
 

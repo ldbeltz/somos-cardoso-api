@@ -105,6 +105,7 @@ data class BingoRoom(
     val playbackError: String? = null,
     val locked: Boolean = false,
     val regionFilters: Set<BingoRegion>,
+    val serverTime: Instant,
 )
 
 internal object BingoBuckets {
