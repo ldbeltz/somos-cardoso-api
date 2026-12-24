@@ -1,4 +1,9 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
   application:
     name: somoscardoso
 
@@ -53,7 +58,7 @@ app:
 
   spotify:
     client:
-      id: ${SPOTIFY_CLIENT_ID:}
-      secret: ${SPOTIFY_CLIENT_SECRET:}
+      id: ${SPOTIFY_CLIENT_ID:61162ebda7bc4cf98c860b9de73f161e}
+      secret: ${SPOTIFY_CLIENT_SECRET:80674bdb1ca24c4cadbc05cf369e7979}
     redirect-uri: ${SPOTIFY_REDIRECT_URI:${app.frontend-url}/api/v1/spotify/callback}
-    token-encryption: ${SPOTIFY_TOKEN_ENCRYPTION:}
+    token-encryption: ${SPOTIFY_TOKEN_ENCRYPTION:8v1fjyjLwINnuw0hiCATXPUabJ55yc7ycurHOBhEPMc}
