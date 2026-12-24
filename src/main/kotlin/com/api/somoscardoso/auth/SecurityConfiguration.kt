@@ -30,6 +30,7 @@ class SecurityConfiguration {
     http.authorizeHttpRequests { auth ->
       auth.requestMatchers(HttpMethod.POST, "/api/v1/secret-santas/*/reveal").permitAll()
       auth.requestMatchers(HttpMethod.GET, "/api/v1/players").hasRole("ADMIN")
+      auth.requestMatchers(HttpMethod.DELETE, "/api/v1/photos/*").hasRole("ADMIN")
       auth.requestMatchers(HttpMethod.DELETE, "/api/v1/secret-santas/*/players/me").authenticated()
       auth.requestMatchers(HttpMethod.POST, "/api/v1/secret-santas").hasRole("ADMIN")
       auth.requestMatchers(HttpMethod.PUT, "/api/v1/secret-santas/*").hasRole("ADMIN")

@@ -16,6 +16,11 @@ class PhotoController(private val service: PhotoService) {
   fun upload(authentication: Authentication, @RequestParam("file") file: MultipartFile) =
       service.upload(authentication.name, file)
 
+  @DeleteMapping("/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  fun delete(authentication: Authentication, @PathVariable id: Long) =
+      service.delete(authentication.name, id)
+
   @GetMapping("/{id}")
   fun image(@PathVariable id: Long): ResponseEntity<FileSystemResource> {
     val (file, type) = service.image(id)

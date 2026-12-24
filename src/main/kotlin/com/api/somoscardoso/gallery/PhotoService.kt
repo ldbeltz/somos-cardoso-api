@@ -1,6 +1,7 @@
 package com.api.somoscardoso.gallery
 
 import com.api.somoscardoso.auth.AuthService
+import com.api.somoscardoso.user.UserRole
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -12,6 +13,8 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.io.FileSystemResource
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.server.ResponseStatusException
@@ -61,10 +64,42 @@ class PhotoService(
 
   fun image(id: Long): Pair<FileSystemResource, String> {
     val photo = photos.findById(id).orElseThrow { missing() }
-    val path = root.resolve(photo.storagePath).normalize()
-    if (path.parent != root || !Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-        throw missing()
+    val path = storedPath(photo)
+    if (!Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) throw missing()
     return FileSystemResource(path) to photo.contentType
+  }
+
+  fun delete(subject: String, id: Long) {
+    transaction.executeWithoutResult {
+      if (auth.current(subject).role != UserRole.ADMIN)
+          throw ResponseStatusException(HttpStatus.FORBIDDEN, "Only admins can delete photos.")
+      val photo = photos.findById(id).orElseThrow { missing() }
+      val path = storedPath(photo)
+      photos.delete(photo)
+      photos.flush()
+
+      // A missing file can still have a stale gallery entry. Never move a directory or symlink.
+      if (Files.notExists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+          return@executeWithoutResult
+      if (!Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) throw missing()
+      val staged = root.resolve(".${UUID.randomUUID()}.deleting")
+      Files.move(path, staged)
+      TransactionSynchronizationManager.registerSynchronization(
+          object : TransactionSynchronization {
+            override fun afterCompletion(status: Int) {
+              if (status == TransactionSynchronization.STATUS_COMMITTED)
+                  Files.deleteIfExists(staged)
+              else Files.move(staged, path)
+            }
+          }
+      )
+    }
+  }
+
+  private fun storedPath(photo: FamilyPhoto): Path {
+    val path = root.resolve(photo.storagePath).normalize()
+    if (path.parent != root) throw missing()
+    return path
   }
 
   private fun missing() = ResponseStatusException(HttpStatus.NOT_FOUND, "Photo not found.")
