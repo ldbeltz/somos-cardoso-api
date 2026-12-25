@@ -200,6 +200,58 @@ class MusicalBingoIntegrationTests {
   }
 
   @Test
+  fun `should count exact years from different ranges together only in total points rooms`() {
+    val dj = player("Total DJ")
+    val ada = player("Total Ada")
+    val ben = player("Total Ben")
+    val room = create(dj, config(type = "TOTAL", target = 2, songs = "$track,$secondTrack"))
+    val path = "$base/${room.id}"
+    entityManager.flush()
+    entityManager.clear()
+    getAs(ada, "$base/available").andExpect(jsonPath("$[0].type").value("TOTAL"))
+    join(ada, room)
+    join(ben, room)
+    getAs(ada, path)
+        .andExpect(jsonPath("$.type").value("TOTAL"))
+        .andExpect(jsonPath("$.buckets.length()").value(1))
+        .andExpect(jsonPath("$.buckets[0]").value("TOTAL"))
+        .andExpect(jsonPath("$.players[0].scores.1990_2009").doesNotExist())
+    send(dj, "$path/scores", score(ben, "1990_2009", 1)).andExpect(status().isBadRequest)
+    send(dj, "$path/scores", score(ben, "TOTAL", 1)).andExpect(status().isOk)
+    assertEquals(1, points(getAs(ben, path).json(), ben, "TOTAL"))
+    send(dj, "$path/scores", score(ben, "TOTAL", -1)).andExpect(status().isOk)
+
+    val years = mutableSetOf<Int>()
+    repeat(2) { index ->
+      val prepared =
+          send(dj, "$path/rounds/prepare")
+              .andExpect(status().isOk)
+              .andExpect(jsonPath("$.round.bucket").value("TOTAL"))
+              .json()
+      val roundId = prepared.read<Number>("$.round.id").toLong()
+      val year = prepared.read<Int>("$.round.song.year")
+      assertTrue(years.add(year))
+      send(dj, "$path/rounds/start", round(roundId)).andExpect(status().isOk)
+      getAs(ada, path).andExpect(jsonPath("$.round.song").doesNotExist())
+      send(ada, "$path/guess", guess(roundId, year)).andExpect(status().isOk)
+      send(ben, "$path/guess", guess(roundId, if (index == 0) year else year - 1))
+          .andExpect(status().isOk)
+      val result = send(dj, "$path/rounds/finish", round(roundId)).andExpect(status().isOk).json()
+      assertEquals(if (index == 0) 1 else 0, points(result, ada, "TOTAL"))
+      assertEquals(1, points(result, ben, "TOTAL"))
+      assertEquals(
+          if (index == 0) emptyList<String>() else listOf(ada.id.toString()),
+          result.read<List<String>>("$.winnerIds"),
+      )
+    }
+    assertEquals(setOf(1999, 2015), years)
+    val final = getAs(ada, path).andExpect(jsonPath("$.phase").value("FINISHED")).json()
+    val winner =
+        final.read<List<Map<String, Any>>>("$.players").single { it["id"] == ada.id.toString() }
+    assertEquals(1, (winner["bingoCount"] as Number).toInt())
+  }
+
+  @Test
   fun `should use year buckets and allow point changes between rounds without reusing a song`() {
     val dj = player("Selector")
     val guest = player("Listener")

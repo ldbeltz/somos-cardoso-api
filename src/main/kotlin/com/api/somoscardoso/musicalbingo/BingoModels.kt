@@ -109,10 +109,17 @@ data class BingoRoom(
 )
 
 internal object BingoBuckets {
-  fun all(): List<String> = listOf("UP_TO_1969", "1970_1989", "1990_2009", "2010_PLUS")
+  private const val TOTAL = "TOTAL"
 
-  fun of(song: BingoSong): String =
+  fun all(type: BingoType): List<String> =
+      when (type) {
+        BingoType.YEARS -> listOf("UP_TO_1969", "1970_1989", "1990_2009", "2010_PLUS")
+        BingoType.TOTAL -> listOf(TOTAL)
+      }
+
+  fun of(song: BingoSong, type: BingoType = BingoType.YEARS): String =
       when {
+        type == BingoType.TOTAL -> TOTAL
         song.year < 1970 -> "UP_TO_1969"
         song.year < 1990 -> "1970_1989"
         song.year < 2010 -> "1990_2009"

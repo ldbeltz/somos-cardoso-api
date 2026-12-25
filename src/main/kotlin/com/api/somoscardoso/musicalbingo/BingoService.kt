@@ -206,7 +206,7 @@ class BingoService(
     conflict(members.findAllByBingoId(id).size >= 2, "Add at least one player before starting")
     val previous = rounds.findAllByBingoIdOrderByNumberAsc(id)
     val left = remaining(bingo, previous)
-    val eligible = left.groupBy { BingoBuckets.of(it) }
+    val eligible = left.groupBy { BingoBuckets.of(it, bingo.type) }
     conflict(eligible.isNotEmpty(), "The song catalog has no songs left")
     val bucket = eligible.keys.random()
     val songId = requireNotNull(eligible.getValue(bucket).random().id)
@@ -360,7 +360,7 @@ class BingoService(
     )
     requireMember(id, input.playerId)
     check(input.playerId != bingo.djId, "The DJ does not score points")
-    check(input.bucket in BingoBuckets.all(), "Unknown scoring category")
+    check(input.bucket in BingoBuckets.all(bingo.type), "Unknown scoring category")
     check(
         input.delta in -100..100 && input.delta != 0,
         "Use a nonzero adjustment within 100 points",
@@ -411,7 +411,7 @@ class BingoService(
   private fun view(bingo: MusicalBingo, playerId: UUID, knownRemaining: Int? = null): BingoRoom {
     val id = requireNotNull(bingo.id)
     val isDj = bingo.djId == playerId
-    val buckets = BingoBuckets.all()
+    val buckets = BingoBuckets.all(bingo.type)
     val round = rounds.findFirstByBingoIdOrderByNumberDesc(id)
     val totals = scores.findAllByBingoId(id)
     val awards = wins.findAllByBingoIdOrderByIdAsc(id)

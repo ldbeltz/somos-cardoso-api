@@ -16,6 +16,7 @@ enum class BingoRegion {
 
 enum class BingoType {
   YEARS,
+  TOTAL,
 }
 
 enum class BingoPlaybackMode {
