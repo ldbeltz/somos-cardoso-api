@@ -194,8 +194,9 @@ class SecretSantaService(
   }
 
   fun joinByInvite(token: String, request: InviteRegistration): InviteInfo {
-    val found = lists.findByInviteToken(token) ?: fail(HttpStatus.NOT_FOUND, "Invite not found")
-    val list = locked(found.id!!)
+    // Lock on the first read. With MySQL REPEATABLE READ, an earlier lookup would freeze the
+    // membership snapshot before another guest commits their secret word.
+    val list = lists.lockByInviteToken(token) ?: fail(HttpStatus.NOT_FOUND, "Invite not found")
     editable(list)
     val name = request.name.trim()
     if (name.length !in 1..100)

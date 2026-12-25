@@ -391,11 +391,21 @@ class SecretSantaServiceCoverageTests {
   }
 
   @Test
+  fun `should reject an unknown invite using the locking lookup before reading membership`() {
+    val h = Harness()
+    every { h.lists.lockByInviteToken("missing") } returns null
+    val error =
+        assertThrows(ResponseStatusException::class.java) {
+          h.service.joinByInvite("missing", InviteRegistration("New guest", "+5511999999999"))
+        }
+    assertEquals(HttpStatus.NOT_FOUND, error.statusCode)
+  }
+
+  @Test
   fun `should reject invite registration names and duplicate enrollment`() {
     val h = Harness()
     val list = h.openList()
-    every { h.lists.findByInviteToken("invite-token") } returns list
-    every { h.lists.lockById(9) } returns list
+    every { h.lists.lockByInviteToken("invite-token") } returns list
     assertEquals(
         HttpStatus.BAD_REQUEST,
         assertThrows(ResponseStatusException::class.java) {

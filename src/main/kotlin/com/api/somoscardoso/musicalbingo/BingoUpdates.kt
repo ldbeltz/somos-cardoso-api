@@ -29,7 +29,7 @@ class BingoUpdates {
     changed.add(event.roomId)
   }
 
-  @Scheduled(fixedDelay = 1000)
+  @Scheduled(fixedDelay = 200)
   fun flush() {
     val batch = changed.toList().filter { changed.remove(it) }.toSet()
     subscribers.forEach { emitter, roomId -> if (roomId in batch) send(emitter, refresh()) }

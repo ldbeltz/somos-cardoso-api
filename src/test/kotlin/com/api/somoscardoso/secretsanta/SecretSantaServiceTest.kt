@@ -146,8 +146,7 @@ class SecretSantaServiceTest {
               status = status,
               inviteToken = "closed-token",
           )
-      `when`(lists.findByInviteToken("closed-token")).thenReturn(list)
-      `when`(lists.lockById(9)).thenReturn(list)
+      `when`(lists.lockByInviteToken("closed-token")).thenReturn(list)
 
       val error =
           assertThrows(ResponseStatusException::class.java) {

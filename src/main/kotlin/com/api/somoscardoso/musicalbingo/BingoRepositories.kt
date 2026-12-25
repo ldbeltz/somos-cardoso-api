@@ -3,17 +3,29 @@ package com.api.somoscardoso.musicalbingo
 import jakarta.persistence.LockModeType
 import java.time.Instant
 import java.util.UUID
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 
-interface BingoSongRepository : JpaRepository<BingoSong, Long>
+interface BingoSongRepository : JpaRepository<BingoSong, Long> {
+  // Project detached choices so Hibernate never dirty-checks the entire catalog on each flush
+  // while the DJ prepares or reveals a round.
+  @Query(
+      "select new com.api.somoscardoso.musicalbingo.BingoSong(s.id, s.name, s.artist, s.year, s.region, s.link) from BingoSong s"
+  )
+  fun drawCatalog(): List<BingoSong>
+}
 
 interface MusicalBingoRepository : JpaRepository<MusicalBingo, Long> {
-  fun findByCode(code: String): MusicalBingo?
+  @Lock(LockModeType.PESSIMISTIC_WRITE) fun findByCode(code: String): MusicalBingo?
 
+  @EntityGraph(attributePaths = ["regionFilters"])
+  override fun findAllById(ids: Iterable<Long>): List<MusicalBingo>
+
+  @EntityGraph(attributePaths = ["regionFilters"])
   fun findAllByLockedFalseAndPhaseNotOrderByIdDesc(phase: BingoPhase): List<MusicalBingo>
 
   fun findAllByPhase(phase: BingoPhase): List<MusicalBingo>
@@ -25,7 +37,14 @@ interface MusicalBingoRepository : JpaRepository<MusicalBingo, Long> {
   fun lockById(@Param("id") id: Long): MusicalBingo?
 }
 
+data class BingoRoomSize(val roomId: Long, val total: Long)
+
 interface BingoMemberRepository : JpaRepository<BingoMember, Long> {
+  @Query(
+      "select new com.api.somoscardoso.musicalbingo.BingoRoomSize(m.bingoId, count(m.id)) from BingoMember m where m.bingoId in :ids group by m.bingoId"
+  )
+  fun roomSizes(@Param("ids") ids: List<Long>): List<BingoRoomSize>
+
   @Modifying
   @Query("delete from BingoMember m where m.bingoId = :bingoId")
   fun deleteForRoom(@Param("bingoId") bingoId: Long): Int

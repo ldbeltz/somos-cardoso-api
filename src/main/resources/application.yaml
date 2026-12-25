@@ -19,6 +19,8 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
+    # Bingo event streams stay open after the membership check. Return JDBC connections at commit.
+    open-in-view: false
     hibernate:
       ddl-auto: validate
 
@@ -58,7 +60,7 @@ app:
 
   spotify:
     client:
-      id: ${SPOTIFY_CLIENT_ID:61162ebda7bc4cf98c860b9de73f161e}
-      secret: ${SPOTIFY_CLIENT_SECRET:80674bdb1ca24c4cadbc05cf369e7979}
+      id: ${SPOTIFY_CLIENT_ID:}
+      secret: ${SPOTIFY_CLIENT_SECRET:}
     redirect-uri: ${SPOTIFY_REDIRECT_URI:${app.frontend-url}/api/v1/spotify/callback}
-    token-encryption: ${SPOTIFY_TOKEN_ENCRYPTION:8v1fjyjLwINnuw0hiCATXPUabJ55yc7ycurHOBhEPMc}
+    token-encryption: ${SPOTIFY_TOKEN_ENCRYPTION:}

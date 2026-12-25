@@ -15,7 +15,10 @@ class BingoController(private val service: BingoService, private val updates: Bi
   @GetMapping("/available") fun available(principal: Principal) = service.available(principal.name)
 
   @PostMapping("/{id}/join")
-  fun joinOpen(@PathVariable id: Long, principal: Principal) = service.joinOpen(id, principal.name)
+  fun joinOpen(@PathVariable id: Long, principal: Principal): BingoRoom {
+    service.joinOpen(id, principal.name)
+    return service.room(id, principal.name)
+  }
 
   @PutMapping("/{id}/lock")
   fun lock(@PathVariable id: Long, principal: Principal, @RequestBody input: BingoLockInput) =
@@ -28,14 +31,14 @@ class BingoController(private val service: BingoService, private val updates: Bi
 
   @PostMapping("/join")
   fun join(principal: Principal, @RequestBody input: JoinBingo) =
-      service.join(principal.name, input)
+      service.room(service.join(principal.name, input), principal.name)
 
   @GetMapping("/{id}")
   fun room(@PathVariable id: Long, principal: Principal) = service.room(id, principal.name)
 
   @GetMapping("/{id}/events", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
   fun events(@PathVariable id: Long, principal: Principal): ResponseEntity<SseEmitter> {
-    service.room(id, principal.name)
+    service.checkAccess(id, principal.name)
     return ResponseEntity.ok()
         .header("Cache-Control", "no-store, no-transform")
         .header("X-Accel-Buffering", "no")
@@ -81,8 +84,14 @@ class BingoController(private val service: BingoService, private val updates: Bi
       service.finish(id, principal.name, input)
 
   @PostMapping("/{id}/guess")
-  fun guess(@PathVariable id: Long, principal: Principal, @RequestBody input: BingoGuessInput) =
-      service.guess(id, principal.name, input)
+  fun guess(
+      @PathVariable id: Long,
+      principal: Principal,
+      @RequestBody input: BingoGuessInput,
+  ): BingoRoom {
+    service.guess(id, principal.name, input)
+    return service.room(id, principal.name)
+  }
 
   @PostMapping("/{id}/scores")
   fun scores(@PathVariable id: Long, principal: Principal, @RequestBody input: BingoScoreInput) =

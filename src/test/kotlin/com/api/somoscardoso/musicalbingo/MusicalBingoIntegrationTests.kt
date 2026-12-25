@@ -917,6 +917,31 @@ class MusicalBingoIntegrationTests {
         .andExpect(status().isBadRequest)
   }
 
+  @Test
+  fun `should admit new members while prepared without leaking the song or accepting early guesses`() {
+    val dj = player("Ready DJ")
+    val room = create(dj)
+    val path = "$base/${room.id}"
+    join(player("First guest"), room)
+    val ready = send(dj, "$path/rounds/prepare").andExpect(status().isOk).json()
+    val id = ready.read<Number>("$.round.id").toLong()
+    val guest = player("Arriving guest")
+    send(guest, "$path/join")
+        .andExpect(status().isOk)
+        .andExpect(jsonPath("$.phase").value("PREPARED"))
+        .andExpect(jsonPath("$.round.song").doesNotExist())
+        .andExpect(jsonPath("$.players.length()").value(3))
+    send(guest, "$path/join").andExpect(jsonPath("$.players.length()").value(3))
+    send(guest, "$path/guess", guess(id, 2001)).andExpect(status().isConflict)
+    send(dj, "$path/rounds/start", round(id)).andExpect(status().isOk)
+    send(player("During song"), "$path/join").andExpect(status().isConflict)
+    send(guest, "$path/join").andExpect(status().isOk)
+    getAs(guest, path).andExpect(jsonPath("$.round.song").doesNotExist())
+    send(guest, "$path/guess", guess(id, 2001)).andExpect(status().isOk)
+    send(dj, "$path/rounds/finish", round(id)).andExpect(status().isOk)
+    send(player("After game"), "$path/join").andExpect(status().isConflict)
+  }
+
   private fun player(name: String): Player =
       players.saveAndFlush(
           Player(name = name, user = User(name = name, email = "${UUID.randomUUID()}@bingo.test"))

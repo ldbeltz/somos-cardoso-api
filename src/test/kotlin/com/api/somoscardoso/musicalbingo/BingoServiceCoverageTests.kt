@@ -60,6 +60,11 @@ class BingoServiceCoverageTests {
               winHistory.filter { it.bingoId == firstArg<Long>() }
             }
       }
+  private val gameClock =
+      mockk<Clock> {
+        every { instant() } returns now
+        every { zone } returns ZoneOffset.UTC
+      }
   private val service =
       BingoService(
           rooms,
@@ -69,7 +74,7 @@ class BingoServiceCoverageTests {
           guesses,
           scores,
           players,
-          Clock.fixed(now, ZoneOffset.UTC),
+          gameClock,
           events,
           spotify,
           wins,
@@ -126,7 +131,6 @@ class BingoServiceCoverageTests {
   @Test
   fun `should reject a join when the room already has 50 players`() {
     every { rooms.findByCode("BINGO") } returns room
-    every { rooms.lockById(7) } returns room
     every { players.findByUserId(requireNotNull(guest.user).id) } returns guest
     every { members.findAllByBingoId(7) } returns
         List(50) { BingoMember(bingoId = 7, playerId = UUID.randomUUID()) }
@@ -143,7 +147,7 @@ class BingoServiceCoverageTests {
   fun `should reject an empty or invalid administrator catalog`() {
     every { players.findByUserId(requireNotNull(dj.user).id) } returns dj
     val input = CreateBingo("Family", BingoType.YEARS, targetPoints = 2)
-    every { songs.findAll() } returns emptyList()
+    every { songs.drawCatalog() } returns emptyList()
     assertEquals(
         HttpStatus.CONFLICT,
         assertThrows(ResponseStatusException::class.java) { service.create(djSubject, input) }
@@ -155,7 +159,7 @@ class BingoServiceCoverageTests {
             "ftp://example.test/song",
             "https://bad host",
         )) {
-      every { songs.findAll() } returns
+      every { songs.drawCatalog() } returns
           listOf(
               BingoSong(
                   name = "Track",
@@ -179,6 +183,27 @@ class BingoServiceCoverageTests {
     assertEquals(HttpStatus.UNAUTHORIZED, error.statusCode)
   }
 
+  @Test
+  fun `should share only the song count across 30 player refreshes and recheck membership`() {
+    spotifyRoom()
+    every { rooms.findById(7) } returns Optional.of(room)
+    service.checkAccess(7, guestSubject)
+    verify(exactly = 0) { songs.drawCatalog() }
+    repeat(30) { assertEquals(1, service.room(7, guestSubject).remainingSongs) }
+    verify(exactly = 1) { songs.drawCatalog() }
+    every { rounds.findFirstByBingoIdOrderByNumberDesc(7) } returns null
+    assertEquals(2, service.room(7, guestSubject).remainingSongs)
+    service.expireCounts()
+    verify(exactly = 2) { songs.drawCatalog() }
+    every { gameClock.instant() } returns now.plusSeconds(11)
+    service.expireCounts()
+    assertEquals(2, service.room(7, guestSubject).remainingSongs)
+    verify(exactly = 3) { songs.drawCatalog() }
+    every { members.findByBingoIdAndPlayerId(7, guest.id) } returns null
+    assertThrows(ResponseStatusException::class.java) { service.checkAccess(7, guestSubject) }
+    assertThrows(ResponseStatusException::class.java) { service.room(7, guestSubject) }
+  }
+
   private fun spotifyRoom(): BingoRound {
     every { scores.save(any<BingoScore>()) } answers { firstArg() }
     room.playbackMode = BingoPlaybackMode.SPOTIFY
@@ -198,7 +223,7 @@ class BingoServiceCoverageTests {
     every { scores.findAllByBingoId(7) } returns emptyList()
     every { guesses.findByRoundIdAndPlayerId(any(), any()) } returns null
     every { guesses.findAllByRoundId(11) } returns emptyList()
-    every { songs.findAll() } answers
+    every { songs.drawCatalog() } answers
         {
           listOf(
               songs.getReferenceById(3),
@@ -324,7 +349,7 @@ class BingoServiceCoverageTests {
     assertThrows(ResponseStatusException::class.java) {
       service.create(djSubject, input.copy(deviceId = null))
     }
-    every { songs.findAll() } returns listOf(track.also { it.link = null })
+    every { songs.drawCatalog() } returns listOf(track.also { it.link = null })
     assertThrows(ResponseStatusException::class.java) { service.create(djSubject, input) }
     track.link = "https://open.spotify.com/track/1234567890123456789012"
     every { rooms.save(any<MusicalBingo>()) } answers
@@ -341,7 +366,7 @@ class BingoServiceCoverageTests {
     room.phase = BingoPhase.PLAYING
     round.startedAt = now.minusSeconds(30)
     round.endsAt = now
-    every { songs.findAll() } answers { listOf(songs.getReferenceById(3)) }
+    every { songs.drawCatalog() } answers { listOf(songs.getReferenceById(3)) }
     every { guesses.findAllByRoundId(11) } returns
         listOf(BingoGuess(roundId = 11, playerId = guest.id, year = 1984))
     every { scores.findByBingoIdAndPlayerIdAndBucket(7, guest.id, "1970_1989") } returns null

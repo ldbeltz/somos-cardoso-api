@@ -6,12 +6,15 @@ import com.api.somoscardoso.spotify.SpotifyGateway
 import com.api.somoscardoso.spotify.SpotifyPlayback
 import java.net.URI
 import java.time.Clock
+import java.time.Instant
 import java.time.Year
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -37,6 +40,7 @@ class BingoService(
   @Transactional(readOnly = true)
   fun list(subject: String): List<BingoSummary> {
     val ids = members.findAllByPlayerId(player(subject).id).map { it.bingoId }
+    val sizes = roomSizes(ids)
     return bingos
         .findAllById(ids)
         .sortedByDescending { it.id }
@@ -48,7 +52,7 @@ class BingoService(
               it.code,
               it.type,
               it.phase,
-              members.findAllByBingoId(id).size,
+              sizes[id] ?: 0,
               it.regionFilters.toSet(),
           )
         }
@@ -57,27 +61,32 @@ class BingoService(
   @Transactional(readOnly = true)
   fun available(subject: String): List<AvailableBingo> {
     val joined = members.findAllByPlayerId(player(subject).id).map { it.bingoId }.toSet()
-    return bingos
-        .findAllByLockedFalseAndPhaseNotOrderByIdDesc(BingoPhase.FINISHED)
-        .filter { it.id !in joined }
-        .map {
-          AvailableBingo(
-              requireNotNull(it.id),
-              it.name,
-              it.type,
-              it.phase,
-              members.findAllByBingoId(requireNotNull(it.id)).size,
-              it.regionFilters.toSet(),
-          )
+    val open =
+        bingos.findAllByLockedFalseAndPhaseNotOrderByIdDesc(BingoPhase.FINISHED).filter {
+          it.id !in joined
         }
+    val sizes = roomSizes(open.map { requireNotNull(it.id) })
+    return open.map {
+      AvailableBingo(
+          requireNotNull(it.id),
+          it.name,
+          it.type,
+          it.phase,
+          sizes[it.id] ?: 0,
+          it.regionFilters.toSet(),
+      )
+    }
   }
 
-  fun joinOpen(id: Long, subject: String): BingoRoom {
+  private fun roomSizes(ids: List<Long>): Map<Long, Int> =
+      if (ids.isEmpty()) emptyMap()
+      else members.roomSizes(ids).associate { it.roomId to it.total.toInt() }
+
+  fun joinOpen(id: Long, subject: String) {
     val bingo = lock(id)
     val me = player(subject)
     if (bingo.locked) fail(HttpStatus.FORBIDDEN, "This room is locked. Join using its code.")
     addMember(bingo, me.id)
-    return view(bingo, me.id)
   }
 
   fun setLocked(id: Long, subject: String, input: BingoLockInput): BingoRoom {
@@ -96,7 +105,7 @@ class BingoService(
     check(input.targetPoints in 1..100, "Target points must be between 1 and 100")
     val catalog =
         songs
-            .findAll()
+            .drawCatalog()
             .filter { input.regionFilters.isEmpty() || it.region in input.regionFilters }
             .distinctBy(::songIdentity)
     conflict(
@@ -133,17 +142,22 @@ class BingoService(
             ),
         )
     members.save(BingoMember(bingoId = requireNotNull(bingo.id), playerId = dj.id))
-    return view(bingo, dj.id)
+    return view(bingo, dj.id, catalog.size)
   }
 
-  fun join(subject: String, input: JoinBingo): BingoRoom {
-    val id =
-        bingos.findByCode(input.code.trim().uppercase(Locale.ROOT))?.id
+  fun join(subject: String, input: JoinBingo): Long {
+    val bingo =
+        bingos.findByCode(input.code.trim().uppercase(Locale.ROOT))
             ?: fail(HttpStatus.NOT_FOUND, "Room code not found")
-    val bingo = lock(id)
     val joining = player(subject)
     addMember(bingo, joining.id)
-    return view(bingo, joining.id)
+    return requireNotNull(bingo.id)
+  }
+
+  @Transactional(readOnly = true)
+  fun checkAccess(id: Long, subject: String) {
+    find(id)
+    requireMember(id, player(subject).id)
   }
 
   @Transactional(readOnly = true)
@@ -191,7 +205,8 @@ class BingoService(
     requireBetweenRounds(bingo)
     conflict(members.findAllByBingoId(id).size >= 2, "Add at least one player before starting")
     val previous = rounds.findAllByBingoIdOrderByNumberAsc(id)
-    val eligible = remaining(bingo).groupBy { BingoBuckets.of(it) }
+    val left = remaining(bingo, previous)
+    val eligible = left.groupBy { BingoBuckets.of(it) }
     conflict(eligible.isNotEmpty(), "The song catalog has no songs left")
     val bucket = eligible.keys.random()
     val songId = requireNotNull(eligible.getValue(bucket).random().id)
@@ -199,7 +214,8 @@ class BingoService(
         BingoRound(bingoId = id, songId = songId, number = previous.size + 1, bucket = bucket)
     )
     bingo.phase = BingoPhase.PREPARED
-    return changed(bingo, bingo.djId)
+    events.publishEvent(BingoChanged(id))
+    return view(bingo, bingo.djId, left.size - 1)
   }
 
   fun start(id: Long, subject: String, action: BingoRoundAction): BingoRoom {
@@ -220,7 +236,7 @@ class BingoService(
     return changed(bingo, bingo.djId)
   }
 
-  fun guess(id: Long, subject: String, input: BingoGuessInput): BingoRoom {
+  fun guess(id: Long, subject: String, input: BingoGuessInput) {
     val bingo = lock(id)
     val me = player(subject).id
     requireMember(id, me)
@@ -236,7 +252,6 @@ class BingoService(
     if (previous == null)
         guesses.save(BingoGuess(roundId = input.roundId, playerId = me, year = input.year))
     else previous.year = input.year
-    return view(bingo, me)
   }
 
   fun finish(id: Long, subject: String, action: BingoRoundAction): BingoRoom {
@@ -386,13 +401,14 @@ class BingoService(
     val id = requireNotNull(bingo.id)
     val roster = members.findAllByBingoId(id)
     if (roster.any { it.playerId == playerId }) return
-    requireBetweenRounds(bingo)
+    conflict(bingo.phase != BingoPhase.PLAYING, "Wait for the song to end, then join again.")
+    conflict(bingo.phase != BingoPhase.FINISHED, "This game has finished.")
     conflict(roster.size < 50, "The room is full")
     members.save(BingoMember(bingoId = id, playerId = playerId))
     events.publishEvent(BingoChanged(id))
   }
 
-  private fun view(bingo: MusicalBingo, playerId: UUID): BingoRoom {
+  private fun view(bingo: MusicalBingo, playerId: UUID, knownRemaining: Int? = null): BingoRoom {
     val id = requireNotNull(bingo.id)
     val isDj = bingo.djId == playerId
     val buckets = BingoBuckets.all()
@@ -402,6 +418,7 @@ class BingoService(
     val byPlayer = totals.groupBy { it.playerId }
     val roster = members.findAllByBingoId(id).map { it.playerId }
     val directory = players.findAllById(roster).associateBy { it.id }
+    val winCounts = awards.groupingBy { it.playerId }.eachCount()
     val names = roster.map { memberId ->
       val playerScores = byPlayer[memberId].orEmpty().associate { it.bucket to it.points }
       val member = directory.getValue(memberId)
@@ -409,7 +426,7 @@ class BingoService(
           memberId,
           member.user?.name ?: member.name,
           buckets.associateWith { playerScores[it] ?: 0 },
-          awards.count { it.playerId == memberId },
+          winCounts[memberId] ?: 0,
           member.bingoRoomId == id,
       )
     }
@@ -446,7 +463,7 @@ class BingoService(
         buckets,
         awards.filter { it.roundId == round?.id }.map { it.playerId }.distinct(),
         roundView,
-        remaining(bingo).size,
+        remainingCount(bingo, round?.id, knownRemaining),
         bingo.playbackMode,
         if (isDj) bingo.deviceId else null,
         if (isDj) bingo.playbackError else null,
@@ -478,17 +495,54 @@ class BingoService(
   }
 
   private fun songIdentity(song: BingoSong): String =
-      runCatching { "spotify:" + SpotifyGateway.resourceId(song.link.orEmpty(), "track") }
-          .getOrNull()
+      song.link?.let { SpotifyGateway.resourceIdOrNull(it, "track") }?.let { "spotify:$it" }
           ?: "${song.name.trim().lowercase(Locale.ROOT)}|${song.artist.trim().lowercase(Locale.ROOT)}|${song.year}"
 
-  private fun remaining(bingo: MusicalBingo): List<BingoSong> {
+  // Only the display count is shared. Selection and end-of-game checks always read live data.
+  private data class SongCount(val roundId: Long?, val size: Int, val expires: Instant)
+
+  private val counts = ConcurrentHashMap<Long, SongCount>()
+
+  private fun remainingCount(bingo: MusicalBingo, roundId: Long?, known: Int?): Int {
     val id = requireNotNull(bingo.id)
-    val catalog =
-        songs.findAll().filter { bingo.regionFilters.isEmpty() || it.region in bingo.regionFilters }
-    val playedIds = rounds.findAllByBingoIdOrderByNumberAsc(id).map { it.songId }.toSet()
-    val played = catalog.filter { it.id in playedIds }.map(::songIdentity).toSet()
-    return catalog.distinctBy(::songIdentity).filter { songIdentity(it) !in played }
+    val now = clock.instant()
+    // Serialize only a cold catalog read for the same room. Never share guesses or DJ fields.
+    return counts
+        .compute(id) { _, cached ->
+          if (
+              known == null &&
+                  cached != null &&
+                  cached.roundId == roundId &&
+                  now.isBefore(cached.expires)
+          )
+              cached
+          else SongCount(roundId, known ?: remaining(bingo).size, now.plusSeconds(10))
+        }!!
+        .size
+  }
+
+  @Scheduled(fixedDelay = 60_000)
+  fun expireCounts() {
+    val now = clock.instant()
+    counts.entries.removeIf { !now.isBefore(it.value.expires) }
+  }
+
+  private fun remaining(
+      bingo: MusicalBingo,
+      previous: List<BingoRound> =
+          rounds.findAllByBingoIdOrderByNumberAsc(requireNotNull(bingo.id)),
+  ): List<BingoSong> {
+    val playedIds = previous.map { it.songId }.toSet()
+    val eligible = linkedMapOf<String, BingoSong>()
+    val played = mutableSetOf<String>()
+    for (song in songs.drawCatalog()) {
+      if (bingo.regionFilters.isNotEmpty() && song.region !in bingo.regionFilters) continue
+      val identity = songIdentity(song)
+      if (song.id in playedIds) played.add(identity)
+      eligible.putIfAbsent(identity, song)
+    }
+    played.forEach { eligible.remove(it) }
+    return eligible.values.toList()
   }
 
   private fun find(id: Long): MusicalBingo =

@@ -205,7 +205,13 @@ class SpotifyGateway(
           throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Select a Spotify device.")
     }
 
-    fun resourceId(value: String, type: String): String {
+    private val resourcePattern = Regex("[A-Za-z0-9]{22}")
+
+    fun resourceId(value: String, type: String): String =
+        resourceIdOrNull(value, type)
+            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a Spotify $type link.")
+
+    fun resourceIdOrNull(value: String, type: String): String? {
       val trimmed = value.trim()
       val uri = runCatching { URI(trimmed) }.getOrNull()
       val id =
@@ -213,9 +219,7 @@ class SpotifyGateway(
           else if (uri?.scheme == "https" && uri.host == "open.spotify.com" && uri.userInfo == null)
               uri.path.removePrefix("/$type/")
           else ""
-      if (!Regex("[A-Za-z0-9]{22}").matches(id))
-          throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Use a Spotify $type link.")
-      return id
+      return id.takeIf(resourcePattern::matches)
     }
   }
 }
